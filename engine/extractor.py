@@ -22,6 +22,11 @@ def _get_ocr_engine():
     return _OCR_ENGINE
 
 
+def warm_ocr_engine() -> None:
+    """Pre-load RapidOCR ONNX models at startup so scanned PDFs run immediately."""
+    _get_ocr_engine()
+
+
 def extract_invoice_from_pdf(pdf_bytes: bytes) -> ExtractedInvoice:
     """
     Hybrid PDF extraction:
@@ -45,7 +50,7 @@ def extract_invoice_from_pdf(pdf_bytes: bytes) -> ExtractedInvoice:
         ocr = _get_ocr_engine()
         ocr_lines: list[str] = []
         for page in doc:
-            pix = page.get_pixmap(dpi=200)
+            pix = page.get_pixmap(dpi=130)
             img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
             result, _ = ocr(np.array(img))
             if result:

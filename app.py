@@ -26,6 +26,8 @@ def on_startup() -> None:
     if not SAMPLE_DIR.exists() or not any(SAMPLE_DIR.glob("*.pdf")):
         from scripts.generate_demo_data import generate_all_demo_pdfs
         generate_all_demo_pdfs()
+    from engine.extractor import warm_ocr_engine
+    warm_ocr_engine()
 
 
 class OverrideRequest(BaseModel):

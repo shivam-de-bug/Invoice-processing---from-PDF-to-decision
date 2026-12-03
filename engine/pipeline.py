@@ -29,9 +29,9 @@ async def execute_invoice_pipeline_stream(
     # ── Stage 1: Ingestion & PDF Classification ───────────────────────────────
     t0 = time.perf_counter()
     yield {"type": "stage_start", "stage_id": "S1_INGEST", "stage_name": "PDF Ingestion & Classification"}
-    await asyncio.sleep(0.18)
+    await asyncio.sleep(0.05)
 
-    extracted = extract_invoice_from_pdf(pdf_bytes)
+    extracted = await asyncio.to_thread(extract_invoice_from_pdf, pdf_bytes)
     s1_ms = int((time.perf_counter() - t0) * 1000)
     s1 = StageEvent(
         stage_id="S1_INGEST",
