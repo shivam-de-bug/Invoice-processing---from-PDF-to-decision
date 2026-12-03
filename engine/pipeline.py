@@ -31,7 +31,13 @@ async def execute_invoice_pipeline_stream(
     yield {"type": "stage_start", "stage_id": "S1_INGEST", "stage_name": "PDF Ingestion & Classification"}
     await asyncio.sleep(0.05)
 
-    extracted = await asyncio.to_thread(extract_invoice_from_pdf, pdf_bytes)
+    extract_task = asyncio.create_task(asyncio.to_thread(extract_invoice_from_pdf, pdf_bytes))
+    while not extract_task.done():
+        try:
+            await asyncio.wait_for(asyncio.shield(extract_task), timeout=1.5)
+        except asyncio.TimeoutError:
+            yield {"type": "heartbeat", "stage_id": "S1_INGEST"}
+    extracted = await extract_task
     s1_ms = int((time.perf_counter() - t0) * 1000)
     s1 = StageEvent(
         stage_id="S1_INGEST",

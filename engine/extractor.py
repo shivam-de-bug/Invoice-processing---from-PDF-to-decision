@@ -18,7 +18,7 @@ def _get_ocr_engine():
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
         from rapidocr_onnxruntime import RapidOCR
-        _OCR_ENGINE = RapidOCR()
+        _OCR_ENGINE = RapidOCR(use_angle_cls=False)
     return _OCR_ENGINE
 
 
@@ -50,9 +50,9 @@ def extract_invoice_from_pdf(pdf_bytes: bytes) -> ExtractedInvoice:
         ocr = _get_ocr_engine()
         ocr_lines: list[str] = []
         for page in doc:
-            pix = page.get_pixmap(dpi=130)
+            pix = page.get_pixmap(dpi=100)
             img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
-            result, _ = ocr(np.array(img))
+            result, _ = ocr(np.array(img), use_cls=False)
             if result:
                 # Sort by top-y then left-x to preserve reading order
                 sorted_boxes = sorted(result, key=lambda r: (round(r[0][0][1] / 12) * 12, r[0][0][0]))
