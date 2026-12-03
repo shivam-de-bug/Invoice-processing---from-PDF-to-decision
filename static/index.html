@@ -39,7 +39,7 @@
 
       <button onclick="resetDemo()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-        Reset Demo
+        Reset Ledger
       </button>
     </div>
   </header>
@@ -49,24 +49,35 @@
     <!-- ==================== TAB 1: LIVE RUN VIEW ==================== -->
     <section id="tab-live" class="space-y-6">
 
-      <!-- Input & Scenario Launcher -->
-      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+      <!-- Client-Ready Invoice Dropzone -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
-            <h1 class="text-lg font-semibold text-slate-900">Run Invoice Pipeline</h1>
-            <p class="text-sm text-slate-500">Upload any vendor invoice PDF or launch a prepared scenario below to watch real-time extraction, PO matching, and policy decisions.</p>
+            <h1 class="text-lg font-semibold text-slate-900">Process Vendor Invoice</h1>
+            <p class="text-sm text-slate-500">Upload a vendor invoice PDF for automated extraction, PO matching, and AP policy verification.</p>
           </div>
-          <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm transition shrink-0">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-            Upload Invoice PDF
-            <input type="file" id="pdf-upload-input" accept="application/pdf" class="hidden" onchange="handleFileUpload(event)" />
-          </label>
+          <span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1 rounded-full self-start sm:self-auto">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            Digital &amp; Scanned PDFs Supported
+          </span>
         </div>
 
-        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2.5">Prepared Demo Scenarios (Click to Execute Live)</div>
-        <div id="sample-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <!-- Populated dynamically -->
-        </div>
+        <label
+          id="dropzone"
+          ondragover="handleDragOver(event)"
+          ondragleave="handleDragLeave(event)"
+          ondrop="handleDrop(event)"
+          class="cursor-pointer flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/30 rounded-xl py-10 px-6 text-center transition"
+        >
+          <div class="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+            </svg>
+          </div>
+          <div class="text-sm font-semibold text-slate-800">Drop your invoice PDF here, or <span class="text-indigo-600 underline">browse files</span></div>
+          <div class="text-xs text-slate-400 mt-1">Automatically extracts line items, verifies vendor &amp; duplicates, and reconciles against open POs</div>
+          <input type="file" id="pdf-upload-input" accept="application/pdf" class="hidden" onchange="handleFileUpload(event)" />
+        </label>
       </div>
 
       <!-- Live Pipeline Stage Stepper -->
@@ -286,19 +297,47 @@
       }
     }
 
-    async function loadSamples() {
-      const res = await fetch("/api/samples");
-      const samples = await res.json();
-      const container = document.getElementById("sample-cards");
-      container.innerHTML = samples.map(s => `
-        <button onclick="runSample('${s.filename}')" class="text-left p-3 rounded-lg border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition group flex flex-col justify-between">
-          <div class="flex items-center justify-between gap-2 mb-1">
-            <span class="text-xs font-semibold text-slate-800 group-hover:text-indigo-700 truncate">${s.label}</span>
-          </div>
-          <div class="text-[11px] text-slate-500 line-clamp-2 mb-2">${s.hint}</div>
-          <span class="inline-block self-start text-[10px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-indigo-700">${s.badge}</span>
-        </button>
-      `).join("");
+    function handleDragOver(e) {
+      e.preventDefault();
+      document.getElementById("dropzone").classList.add("border-indigo-500", "bg-indigo-50/50");
+    }
+
+    function handleDragLeave(e) {
+      e.preventDefault();
+      document.getElementById("dropzone").classList.remove("border-indigo-500", "bg-indigo-50/50");
+    }
+
+    async function handleDrop(e) {
+      e.preventDefault();
+      document.getElementById("dropzone").classList.remove("border-indigo-500", "bg-indigo-50/50");
+      const file = e.dataTransfer.files[0];
+      if (file) await processUploadedFile(file);
+    }
+
+    async function handleFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      await processUploadedFile(file);
+      event.target.value = "";
+    }
+
+    async function processUploadedFile(file) {
+      if (!file.name.toLowerCase().endsWith(".pdf")) {
+        alert("Please upload a PDF invoice file.");
+        return;
+      }
+      if (isRunning) return;
+      isRunning = true;
+      try {
+        initStepper(file.name);
+        const form = new FormData();
+        form.append("file", file);
+        const blobUrl = URL.createObjectURL(file);
+        const res = await fetch("/api/runs/stream", { method: "POST", body: form });
+        await consumeSSE(res, blobUrl);
+      } finally {
+        isRunning = false;
+      }
     }
 
     function initStepper(filename) {
@@ -365,35 +404,6 @@
             loadRuns();
           }
         }
-      }
-    }
-
-    async function runSample(filename) {
-      if (isRunning) return;
-      isRunning = true;
-      try {
-        initStepper(filename);
-        const res = await fetch(`/api/runs/sample/${encodeURIComponent(filename)}`, { method: "POST" });
-        await consumeSSE(res, `/api/samples/${encodeURIComponent(filename)}`);
-      } finally {
-        isRunning = false;
-      }
-    }
-
-    async function handleFileUpload(event) {
-      const file = event.target.files[0];
-      if (!file || isRunning) return;
-      isRunning = true;
-      try {
-        initStepper(file.name);
-        const form = new FormData();
-        form.append("file", file);
-        const blobUrl = URL.createObjectURL(file);
-        const res = await fetch("/api/runs/stream", { method: "POST", body: form });
-        await consumeSSE(res, blobUrl);
-      } finally {
-        isRunning = false;
-        event.target.value = "";
       }
     }
 
@@ -650,7 +660,6 @@
     }
 
     // Initialize
-    loadSamples();
     loadRuns();
   </script>
 </body>
