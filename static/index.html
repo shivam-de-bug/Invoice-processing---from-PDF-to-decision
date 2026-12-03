@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LedgerFlow AP — Automated Invoice-to-Decision Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.35); }
+      70% { box-shadow: 0 0 0 8px rgba(79, 70, 229, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0); }
+    }
+    .stage-running { animation: pulse-ring 1.4s infinite; }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased">
+
+  <!-- Top Navigation -->
+  <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-indigo-500 flex items-center justify-center font-bold text-lg shadow-sm">L</div>
+        <div>
+          <div class="font-semibold tracking-tight text-base leading-tight">LedgerFlow AP</div>
+          <div class="text-xs text-slate-400">Invoice-to-Decision Automation</div>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1 bg-slate-800/80 p-1 rounded-lg">
+        <button onclick="switchTab('live')" id="tab-btn-live" class="tab-btn px-3.5 py-1.5 rounded-md text-sm font-medium bg-indigo-600 text-white transition">Live Run</button>
+        <button onclick="switchTab('dashboard')" id="tab-btn-dashboard" class="tab-btn px-3.5 py-1.5 rounded-md text-sm font-medium text-slate-300 hover:text-white transition">
+          Runs Dashboard <span id="nav-run-count" class="ml-1 px-1.5 py-0.5 text-xs rounded-full bg-slate-700 text-slate-200">0</span>
+        </button>
+        <button onclick="switchTab('ledger')" id="tab-btn-ledger" class="tab-btn px-3.5 py-1.5 rounded-md text-sm font-medium text-slate-300 hover:text-white transition">PO &amp; Vendor Ledger</button>
+      </nav>
+
+      <button onclick="resetDemo()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        Reset Demo
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+    <!-- ==================== TAB 1: LIVE RUN VIEW ==================== -->
+    <section id="tab-live" class="space-y-6">
+
+      <!-- Input & Scenario Launcher -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+          <div>
+            <h1 class="text-lg font-semibold text-slate-900">Run Invoice Pipeline</h1>
+            <p class="text-sm text-slate-500">Upload any vendor invoice PDF or launch a prepared scenario below to watch real-time extraction, PO matching, and policy decisions.</p>
+          </div>
+          <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm transition shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Upload Invoice PDF
+            <input type="file" id="pdf-upload-input" accept="application/pdf" class="hidden" onchange="handleFileUpload(event)" />
+          </label>
+        </div>
+
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2.5">Prepared Demo Scenarios (Click to Execute Live)</div>
+        <div id="sample-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Live Pipeline Stage Stepper -->
+      <div id="pipeline-panel" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 hidden">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2.5">
+            <span class="text-sm font-semibold text-slate-800">Live Execution Pipeline</span>
+            <span id="live-filename" class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono"></span>
+          </div>
+          <span id="live-timer" class="text-xs font-mono text-slate-500">Running...</span>
+        </div>
+        <div id="stage-stepper" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <!-- 5 stages rendered here -->
+        </div>
+      </div>
+
+      <!-- Split Workspace: PDF Preview (Left) + Decision & Extraction (Right) -->
+      <div id="result-workspace" class="grid grid-cols-1 lg:grid-cols-12 gap-6 hidden">
+        <!-- Left: Source PDF -->
+        <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[760px]">
+          <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+            <span class="text-sm font-semibold text-slate-700">Source Document</span>
+            <div class="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-md text-xs">
+              <button onclick="toggleDocView('pdf')" id="doc-btn-pdf" class="px-2.5 py-1 rounded bg-white shadow-sm font-medium text-slate-800">PDF</button>
+              <button onclick="toggleDocView('text')" id="doc-btn-text" class="px-2.5 py-1 rounded text-slate-600 hover:text-slate-900">Raw Text / OCR</button>
+            </div>
+          </div>
+          <iframe id="pdf-preview-frame" class="w-full flex-1 bg-slate-100" title="Invoice PDF Preview"></iframe>
+          <pre id="raw-text-preview" class="hidden flex-1 p-4 text-xs font-mono text-slate-700 bg-slate-50 overflow-auto whitespace-pre-wrap scrollbar-thin"></pre>
+        </div>
+
+        <!-- Right: Decision, Rules, Extracted Fields -->
+        <div class="lg:col-span-7 space-y-5">
+          <!-- Decision Card -->
+          <div id="decision-card" class="rounded-xl border p-5 shadow-sm">
+            <!-- Populated dynamically -->
+          </div>
+
+          <!-- Rule-by-Rule Audit Checklist -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h3 class="text-sm font-semibold text-slate-800 mb-3">AP Policy &amp; Reconciliation Audit</h3>
+            <div id="rules-list" class="space-y-2.5">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+          <!-- Extracted Fields & Line Items -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-semibold text-slate-800">Extracted Invoice Data</h3>
+              <span id="extraction-method-badge" class="text-xs px-2.5 py-0.5 rounded-full font-medium"></span>
+            </div>
+            <div id="extracted-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
+              <!-- Populated dynamically -->
+            </div>
+            <div class="border-t border-slate-100 pt-3">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Line Items</div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 text-slate-500">
+                    <tr>
+                      <th class="py-2 px-2.5 rounded-l">Description</th>
+                      <th class="py-2 px-2.5 text-right">Qty</th>
+                      <th class="py-2 px-2.5 text-right">Unit Price</th>
+                      <th class="py-2 px-2.5 text-right rounded-r">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody id="line-items-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: RUNS DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="hidden space-y-6">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" id="kpi-cards"></div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-base font-semibold text-slate-900">Execution History</h2>
+          <div class="flex items-center gap-1.5 text-xs">
+            <button onclick="setDashFilter('ALL')" class="dash-filter px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium" data-filter="ALL">All</button>
+            <button onclick="setDashFilter('APPROVED')" class="dash-filter px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium" data-filter="APPROVED">Approved</button>
+            <button onclick="setDashFilter('NEEDS_REVIEW')" class="dash-filter px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium" data-filter="NEEDS_REVIEW">Needs Review</button>
+            <button onclick="setDashFilter('REJECTED')" class="dash-filter px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium" data-filter="REJECTED">Rejected</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-4">Run ID</th>
+                <th class="py-3 px-4">Invoice / File</th>
+                <th class="py-3 px-4">Vendor</th>
+                <th class="py-3 px-4">Matched PO</th>
+                <th class="py-3 px-4 text-right">Amount</th>
+                <th class="py-3 px-4">Method</th>
+                <th class="py-3 px-4">Decision</th>
+                <th class="py-3 px-4 text-right">Latency</th>
+              </tr>
+            </thead>
+            <tbody id="runs-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: PROCUREMENT & PO LEDGER ==================== -->
+    <section id="tab-ledger" class="hidden space-y-6">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200">
+          <h2 class="text-base font-semibold text-slate-900">Purchase Orders &amp; Live Remaining Balances</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Balances update automatically as invoices are approved (supports Split / Partial PO invoicing).</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-4">PO Number</th>
+                <th class="py-3 px-4">Vendor</th>
+                <th class="py-3 px-4 text-right">PO Total</th>
+                <th class="py-3 px-4 text-right">Invoiced</th>
+                <th class="py-3 px-4 text-right">Remaining</th>
+                <th class="py-3 px-4 w-44">Utilization</th>
+                <th class="py-3 px-4">Status</th>
+              </tr>
+            </thead>
+            <tbody id="po-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200">
+          <h2 class="text-base font-semibold text-slate-900">Approved Vendor Registry</h2>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-4">Vendor ID</th>
+                <th class="py-3 px-4">Legal Name</th>
+                <th class="py-3 px-4">Known Aliases</th>
+                <th class="py-3 px-4">Tax Mode</th>
+                <th class="py-3 px-4">Tolerance</th>
+                <th class="py-3 px-4">Terms</th>
+                <th class="py-3 px-4">Status</th>
+              </tr>
+            </thead>
+            <tbody id="vendors-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const STAGES_META = [
+      { id: "S1_INGEST", name: "PDF Ingestion & OCR" },
+      { id: "S2_EXTRACT", name: "Field Extraction" },
+      { id: "S3_VALIDATE", name: "Vendor & Duplicates" },
+      { id: "S4_PO_MATCH", name: "PO & Tolerance Math" },
+      { id: "S5_DECISION", name: "Decision & Ledger" },
+    ];
+
+    let currentRuns = [];
+    let dashFilter = "ALL";
+    let currentPdfUrl = null;
+    let isRunning = false;
+
+    function fmtMoney(v) {
+      if (v === null || v === undefined) return "—";
+      return "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function decisionBadge(decision) {
+      if (decision === "APPROVED") return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">APPROVED</span>`;
+      if (decision === "NEEDS_REVIEW") return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">NEEDS REVIEW</span>`;
+      return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">REJECTED</span>`;
+    }
+
+    function switchTab(tab) {
+      ["live", "dashboard", "ledger"].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (t === tab) {
+          btn.classList.add("bg-indigo-600", "text-white");
+          btn.classList.remove("text-slate-300");
+        } else {
+          btn.classList.remove("bg-indigo-600", "text-white");
+          btn.classList.add("text-slate-300");
+        }
+      });
+      if (tab === "dashboard") loadRuns();
+      if (tab === "ledger") loadLedger();
+    }
+
+    function toggleDocView(mode) {
+      const iframe = document.getElementById("pdf-preview-frame");
+      const pre = document.getElementById("raw-text-preview");
+      const btnPdf = document.getElementById("doc-btn-pdf");
+      const btnText = document.getElementById("doc-btn-text");
+      if (mode === "pdf") {
+        iframe.classList.remove("hidden");
+        pre.classList.add("hidden");
+        btnPdf.classList.add("bg-white", "shadow-sm", "font-medium", "text-slate-800");
+        btnText.classList.remove("bg-white", "shadow-sm", "font-medium", "text-slate-800");
+      } else {
+        iframe.classList.add("hidden");
+        pre.classList.remove("hidden");
+        btnText.classList.add("bg-white", "shadow-sm", "font-medium", "text-slate-800");
+        btnPdf.classList.remove("bg-white", "shadow-sm", "font-medium", "text-slate-800");
+      }
+    }
+
+    async function loadSamples() {
+      const res = await fetch("/api/samples");
+      const samples = await res.json();
+      const container = document.getElementById("sample-cards");
+      container.innerHTML = samples.map(s => `
+        <button onclick="runSample('${s.filename}')" class="text-left p-3 rounded-lg border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition group flex flex-col justify-between">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-xs font-semibold text-slate-800 group-hover:text-indigo-700 truncate">${s.label}</span>
+          </div>
+          <div class="text-[11px] text-slate-500 line-clamp-2 mb-2">${s.hint}</div>
+          <span class="inline-block self-start text-[10px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-indigo-700">${s.badge}</span>
+        </button>
+      `).join("");
+    }
+
+    function initStepper(filename) {
+      document.getElementById("pipeline-panel").classList.remove("hidden");
+      document.getElementById("live-filename").textContent = filename;
+      document.getElementById("live-timer").textContent = "Executing...";
+      const stepper = document.getElementById("stage-stepper");
+      stepper.innerHTML = STAGES_META.map((s, idx) => `
+        <div id="stage-card-${s.id}" class="p-3 rounded-lg border border-slate-200 bg-slate-50 transition">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-semibold text-slate-400">STEP ${idx + 1}</span>
+            <span id="stage-ms-${s.id}" class="text-[10px] font-mono text-slate-400">—</span>
+          </div>
+          <div class="text-xs font-semibold text-slate-800 mb-1">${s.name}</div>
+          <div id="stage-msg-${s.id}" class="text-[11px] text-slate-500 leading-snug">Pending...</div>
+        </div>
+      `).join("");
+    }
+
+    function updateStageUI(ev) {
+      if (ev.type === "stage_start") {
+        const card = document.getElementById(`stage-card-${ev.stage_id}`);
+        if (card) {
+          card.className = "p-3 rounded-lg border border-indigo-400 bg-indigo-50/60 stage-running transition";
+          document.getElementById(`stage-msg-${ev.stage_id}`).textContent = "Running...";
+        }
+      } else if (ev.type === "stage_done") {
+        const s = ev.stage;
+        const card = document.getElementById(`stage-card-${s.stage_id}`);
+        if (card) {
+          let cls = "border-emerald-300 bg-emerald-50/50";
+          if (s.status === "warning") cls = "border-amber-300 bg-amber-50/50";
+          if (s.status === "failed") cls = "border-rose-300 bg-rose-50/50";
+          card.className = `p-3 rounded-lg border ${cls} transition`;
+          document.getElementById(`stage-ms-${s.stage_id}`).textContent = `${s.duration_ms} ms`;
+          document.getElementById(`stage-msg-${s.stage_id}`).textContent = s.message;
+        }
+      }
+    }
+
+    async function consumeSSE(response, pdfPreviewUrl) {
+      currentPdfUrl = pdfPreviewUrl;
+      document.getElementById("pdf-preview-frame").src = pdfPreviewUrl;
+      toggleDocView("pdf");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop();
+        for (const chunk of parts) {
+          if (!chunk.startsWith("data: ")) continue;
+          const ev = JSON.parse(chunk.slice(6));
+          if (ev.type === "stage_start" || ev.type === "stage_done") {
+            updateStageUI(ev);
+          } else if (ev.type === "run_complete") {
+            document.getElementById("live-timer").textContent = `Completed in ${ev.run.total_duration_ms} ms`;
+            renderRunResult(ev.run);
+            loadRuns();
+          }
+        }
+      }
+    }
+
+    async function runSample(filename) {
+      if (isRunning) return;
+      isRunning = true;
+      try {
+        initStepper(filename);
+        const res = await fetch(`/api/runs/sample/${encodeURIComponent(filename)}`, { method: "POST" });
+        await consumeSSE(res, `/api/samples/${encodeURIComponent(filename)}`);
+      } finally {
+        isRunning = false;
+      }
+    }
+
+    async function handleFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file || isRunning) return;
+      isRunning = true;
+      try {
+        initStepper(file.name);
+        const form = new FormData();
+        form.append("file", file);
+        const blobUrl = URL.createObjectURL(file);
+        const res = await fetch("/api/runs/stream", { method: "POST", body: form });
+        await consumeSSE(res, blobUrl);
+      } finally {
+        isRunning = false;
+        event.target.value = "";
+      }
+    }
+
+    function renderRunResult(run) {
+      document.getElementById("result-workspace").classList.remove("hidden");
+      document.getElementById("raw-text-preview").textContent = run.extracted.raw_text_preview || "(No text extracted)";
+
+      // Decision Card
+      const dc = document.getElementById("decision-card");
+      let theme = "bg-emerald-50 border-emerald-200 text-emerald-950";
+      if (run.decision === "NEEDS_REVIEW") theme = "bg-amber-50 border-amber-200 text-amber-950";
+      if (run.decision === "REJECTED") theme = "bg-rose-50 border-rose-200 text-rose-950";
+
+      const overrideHtml = run.decision === "NEEDS_REVIEW" ? `
+        <div class="mt-4 pt-3 border-t border-amber-200/80 flex flex-wrap items-center gap-2">
+          <button onclick="submitOverride('${run.run_id}', 'APPROVED', '${run.matched_po_number || ''}')" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
+            ✓ Confirm &amp; Approve Override
+          </button>
+          <button onclick="submitOverride('${run.run_id}', 'REJECTED', '')" class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition">
+            ✕ Reject Invoice
+          </button>
+          <span class="text-xs text-amber-800 ml-1">Human-in-the-loop review required</span>
+        </div>
+      ` : (run.human_override ? `
+        <div class="mt-3 text-xs font-medium text-slate-700 bg-white/70 px-3 py-1.5 rounded-md border border-slate-200/70">
+          Human Override by <b>${run.human_override.reviewer}</b>: ${run.human_override.note || run.human_override.decision}
+        </div>
+      ` : "");
+
+      dc.className = `rounded-xl border p-5 shadow-sm ${theme}`;
+      dc.innerHTML = `
+        <div class="flex items-start justify-between gap-3 mb-2">
+          <div>
+            <div class="text-xs font-mono opacity-75 mb-0.5">${run.run_id}</div>
+            <h2 class="text-base font-bold">${run.decision_headline}</h2>
+          </div>
+          ${decisionBadge(run.decision)}
+        </div>
+        <p class="text-sm leading-relaxed opacity-90 mb-2">${run.decision_reasoning}</p>
+        <div class="text-xs font-medium opacity-80"><b>Next Action:</b> ${run.recommended_action}</div>
+        ${overrideHtml}
+      `;
+
+      // Rules list
+      const rl = document.getElementById("rules-list");
+      rl.innerHTML = run.rules.map(r => {
+        let icon = `<span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold shrink-0">✓</span>`;
+        if (r.outcome === "WARN") icon = `<span class="w-5 h-5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-xs font-bold shrink-0">!</span>`;
+        if (r.outcome === "FAIL") icon = `<span class="w-5 h-5 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center text-xs font-bold shrink-0">✕</span>`;
+        return `
+          <div class="flex items-start gap-3 p-2.5 rounded-lg border border-slate-100 bg-slate-50/70">
+            ${icon}
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-slate-800">${r.name}</div>
+              <div class="text-xs text-slate-600 mt-0.5">${r.summary}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // Extraction badge
+      const ex = run.extracted;
+      const mb = document.getElementById("extraction-method-badge");
+      if (ex.extraction_method.includes("ocr_vision")) {
+        mb.className = "text-xs px-2.5 py-0.5 rounded-full font-medium bg-purple-100 text-purple-800";
+        mb.textContent = "RapidOCR Vision (Scanned PDF)";
+      } else {
+        mb.className = "text-xs px-2.5 py-0.5 rounded-full font-medium bg-sky-100 text-sky-800";
+        mb.textContent = "Native PDF Text Layer";
+      }
+
+      // Extracted grid
+      const fields = [
+        { k: "Invoice #", v: ex.invoice_number || "MISSING", c: ex.field_confidence.invoice_number },
+        { k: "Vendor", v: ex.vendor_name || "MISSING", c: ex.field_confidence.vendor_name },
+        { k: "PO Reference", v: run.matched_po_number ? `${run.matched_po_number} (${run.po_match_method})` : "None", c: ex.po_number ? ex.field_confidence.po_number : run.po_match_confidence },
+        { k: "Invoice Date", v: ex.invoice_date || "MISSING", c: ex.field_confidence.invoice_date },
+        { k: "Tax Mode / Amt", v: `${ex.tax_mode} (${fmtMoney(ex.tax_amount)})`, c: null },
+        { k: "Total Amount", v: fmtMoney(ex.total_amount), c: ex.field_confidence.total_amount },
+      ];
+      document.getElementById("extracted-grid").innerHTML = fields.map(f => {
+        const confPill = f.c !== null && f.c !== undefined
+          ? `<span class="text-[10px] font-mono ${f.c >= 0.8 ? 'text-emerald-600' : 'text-rose-600'}">${Math.round(f.c * 100)}%</span>`
+          : "";
+        return `
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mb-0.5">
+              <span>${f.k}</span>${confPill}
+            </div>
+            <div class="text-xs font-semibold text-slate-800 truncate" title="${f.v}">${f.v}</div>
+          </div>
+        `;
+      }).join("");
+
+      // Line items
+      const tbody = document.getElementById("line-items-body");
+      if (!ex.line_items || ex.line_items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-3 text-center text-slate-400">No structured line items detected</td></tr>`;
+      } else {
+        tbody.innerHTML = ex.line_items.map(li => `
+          <tr>
+            <td class="py-2 px-2.5 text-slate-700">${li.description}</td>
+            <td class="py-2 px-2.5 text-right font-mono">${li.quantity}</td>
+            <td class="py-2 px-2.5 text-right font-mono">${fmtMoney(li.unit_price)}</td>
+            <td class="py-2 px-2.5 text-right font-mono font-medium">${fmtMoney(li.amount)}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    async function submitOverride(runId, decision, poNumber) {
+      const note = decision === "APPROVED"
+        ? "Confirmed implied PO match and approved for ERP posting."
+        : "Rejected by AP Analyst during review.";
+      const res = await fetch(`/api/runs/${runId}/override`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, reviewer: "AP Analyst", note, po_number: poNumber || null }),
+      });
+      const updated = await res.json();
+      renderRunResult(updated);
+      loadRuns();
+    }
+
+    async function loadRuns() {
+      const res = await fetch("/api/runs");
+      currentRuns = await res.json();
+      document.getElementById("nav-run-count").textContent = currentRuns.length;
+
+      const approved = currentRuns.filter(r => r.decision === "APPROVED");
+      const review = currentRuns.filter(r => r.decision === "NEEDS_REVIEW");
+      const rejected = currentRuns.filter(r => r.decision === "REJECTED");
+      const totalAmt = approved.reduce((acc, r) => acc + (r.extracted.total_amount || 0), 0);
+
+      document.getElementById("kpi-cards").innerHTML = [
+        { label: "Total Invoices Processed", val: currentRuns.length, sub: "End-to-end runs" },
+        { label: "Auto-Approved", val: approved.length, sub: `${currentRuns.length ? Math.round((approved.length / currentRuns.length) * 100) : 0}% straight-through` },
+        { label: "Flagged / Rejected", val: `${review.length} / ${rejected.length}`, sub: "Review / Blocked" },
+        { label: "Approved Spend Reconciled", val: fmtMoney(totalAmt), sub: "Matched to POs" },
+      ].map(k => `
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">${k.label}</div>
+          <div class="text-2xl font-bold text-slate-900 mt-1">${k.val}</div>
+          <div class="text-xs text-slate-400 mt-0.5">${k.sub}</div>
+        </div>
+      `).join("");
+
+      renderRunsTable();
+    }
+
+    function setDashFilter(f) {
+      dashFilter = f;
+      document.querySelectorAll(".dash-filter").forEach(btn => {
+        if (btn.dataset.filter === f) {
+          btn.className = "dash-filter px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium";
+        } else {
+          btn.className = "dash-filter px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium";
+        }
+      });
+      renderRunsTable();
+    }
+
+    function renderRunsTable() {
+      const filtered = dashFilter === "ALL" ? currentRuns : currentRuns.filter(r => r.decision === dashFilter);
+      const tbody = document.getElementById("runs-table-body");
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No runs recorded yet. Launch a scenario in the Live Run tab!</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map(r => `
+        <tr onclick="inspectRun('${r.run_id}')" class="hover:bg-slate-50 cursor-pointer transition">
+          <td class="py-3 px-4 font-mono text-xs font-semibold text-indigo-600">${r.run_id}</td>
+          <td class="py-3 px-4">
+            <div class="font-medium text-slate-800 text-xs">${r.extracted.invoice_number || "MISSING #"}</div>
+            <div class="text-[11px] text-slate-400 truncate max-w-[180px]">${r.filename}</div>
+          </td>
+          <td class="py-3 px-4 text-xs text-slate-700">${r.matched_vendor_name || r.extracted.vendor_name || "—"}</td>
+          <td class="py-3 px-4 font-mono text-xs text-slate-700">${r.matched_po_number || "—"}</td>
+          <td class="py-3 px-4 text-right font-mono text-xs font-semibold">${fmtMoney(r.extracted.total_amount)}</td>
+          <td class="py-3 px-4 text-xs text-slate-500">${r.extracted.extraction_method}</td>
+          <td class="py-3 px-4">${decisionBadge(r.decision)}</td>
+          <td class="py-3 px-4 text-right font-mono text-xs text-slate-400">${r.total_duration_ms} ms</td>
+        </tr>
+      `).join("");
+    }
+
+    async function inspectRun(runId) {
+      const res = await fetch(`/api/runs/${runId}`);
+      const run = await res.json();
+      switchTab("live");
+      document.getElementById("pipeline-panel").classList.remove("hidden");
+      document.getElementById("live-filename").textContent = run.filename;
+      document.getElementById("live-timer").textContent = `Completed in ${run.total_duration_ms} ms`;
+      initStepper(run.filename);
+      run.stages.forEach(s => updateStageUI({ type: "stage_done", stage: s }));
+      renderRunResult(run);
+      // Try loading sample PDF if filename matches
+      if (run.filename.endsWith(".pdf")) {
+        document.getElementById("pdf-preview-frame").src = `/api/samples/${encodeURIComponent(run.filename)}`;
+      }
+    }
+
+    async function loadLedger() {
+      const res = await fetch("/api/ledger");
+      const data = await res.json();
+
+      document.getElementById("po-table-body").innerHTML = data.purchase_orders.map(po => {
+        const pct = po.total_amount > 0 ? Math.min(100, Math.round((po.invoiced_amount / po.total_amount) * 100)) : 0;
+        let statusBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-800">OPEN</span>`;
+        if (po.status === "PARTIALLY_INVOICED") statusBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">PARTIAL</span>`;
+        if (po.status === "CLOSED") statusBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">CLOSED</span>`;
+        return `
+          <tr>
+            <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-800">${po.po_number}</td>
+            <td class="py-3 px-4 text-xs text-slate-700">${po.vendor_name}</td>
+            <td class="py-3 px-4 text-right font-mono text-xs">${fmtMoney(po.total_amount)}</td>
+            <td class="py-3 px-4 text-right font-mono text-xs text-indigo-700 font-medium">${fmtMoney(po.invoiced_amount)}</td>
+            <td class="py-3 px-4 text-right font-mono text-xs font-semibold">${fmtMoney(po.remaining_amount)}</td>
+            <td class="py-3 px-4">
+              <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                <div class="bg-indigo-600 h-2 rounded-full transition-all" style="width: ${pct}%"></div>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${pct}% billed</div>
+            </td>
+            <td class="py-3 px-4">${statusBadge}</td>
+          </tr>
+        `;
+      }).join("");
+
+      document.getElementById("vendors-table-body").innerHTML = data.vendors.map(v => {
+        const sb = v.status === "active"
+          ? `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">active</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800">${v.status}</span>`;
+        return `
+          <tr>
+            <td class="py-3 px-4 font-mono text-xs text-slate-600">${v.vendor_id}</td>
+            <td class="py-3 px-4 text-xs font-semibold text-slate-800">${v.legal_name}</td>
+            <td class="py-3 px-4 text-xs text-slate-500">${v.aliases.join(", ")}</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${v.default_tax_mode}</td>
+            <td class="py-3 px-4 font-mono text-xs">±${Math.round(v.tolerance_pct * 100)}%</td>
+            <td class="py-3 px-4 text-xs text-slate-600">${v.payment_terms}</td>
+            <td class="py-3 px-4">${sb}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    async function resetDemo() {
+      await fetch("/api/demo/reset", { method: "POST" });
+      document.getElementById("pipeline-panel").classList.add("hidden");
+      document.getElementById("result-workspace").classList.add("hidden");
+      loadRuns();
+      loadLedger();
+    }
+
+    // Initialize
+    loadSamples();
+    loadRuns();
+  </script>
+</body>
+</html>
